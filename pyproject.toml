@@ -1,0 +1,36 @@
+[project]
+name = "consentmanagement"
+version = "0.1.0"
+description = "Add your description here"
+author = "Satyaprakash Sethy <satyaprakashsethy905@gmail.com>"
+readme = "README.md"
+requires-python = ">=3.14,<3.15"
+dependencies = [
+    "argon2-cffi>=25.1.0",
+    "celery>=5.7.0",
+    "django>=6.1.3",
+    "django-environ>=0.14.0",
+    "djangorestframework>=3.18.3",
+    "drf-spectacular>=0.30.0",
+    "psycopg[binary]>=3.3.9",
+    "redis>=8.1.0",
+]
+
+[project.scripts]
+consentmanagement = "consentmanagement:main"
+
+[build-system]
+requires = ["uv_build>=0.13.9,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "django-stubs>=6.1.2",
+    "djangorestframework-stubs>=3.18.2",
+    "factory-boy>=3.3.3",
+    "mypy>=2.4.1",
+    "pytest>=9.2.0",
+    "pytest-cov>=7.1.0",
+    "pytest-django>=4.14.0",
+    "ruff>=0.17.6",
+]
