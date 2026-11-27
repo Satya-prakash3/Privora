@@ -1,37 +1,138 @@
 services:
-  postgres:
-    image: postgres:18
-    container_name: consentmanagement-postgres
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: consentium_backend
     restart: unless-stopped
-    environment:
-      POSTGRES_DB: ${POSTGRES_DB}
-      POSTGRES_USER: ${POSTGRES_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    command: >
+      gunicorn consentmanagement.config.wsgi:application
+      --chdir /app/src
+      --bind 0.0.0.0:8000
+      --workers 4
     volumes:
-      - postgres_data:/var/lib/postgresql
+      - ./src:/app/src
+      - consentium_logs:/app/logs
+    working_dir: /app
     ports:
-      - "127.0.0.1:5432:5432"
+      - "127.0.0.1:8001:8000"
+    env_file:
+      - .env
+    environment:
+      PYTHONPATH: /app/src
+      DJANGO_SETTINGS_MODULE: consentmanagement.config.settings.development
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  db:
+    image: postgres:18
+    # container_name: consentium_postgres
+
+    restart: unless-stopped
+    ports:
+      - "10.244.3.190:5431:5432"
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+    volumes:
+      - consentium_postgres_data:/var/lib/postgresql
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
-      interval: 5s
+      test:
+        - CMD-SHELL
+        - 'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"'
+      interval: 10s
       timeout: 5s
-      retries: 10
+      retries: 5
 
   redis:
     image: redis:7.4
-    container_name: consentmanagement-redis
+    # container_name: consentium_redis
     restart: unless-stopped
-    command: redis-server --appendonly yes
+    env_file:
+      - .env
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD}
+    command: >
+      sh -c 'exec redis-server
+      --appendonly yes
+      --appendfsync everysec
+      --maxmemory-policy noeviction
+      --requirepass "$REDIS_PASSWORD"'
     volumes:
-      - redis_data:/data
-    ports:
-      - "127.0.0.1:6379:6379"
+      - consentium_redis_data:/data
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
-      timeout: 3s
-      retries: 10
+      test:
+        - CMD-SHELL
+        - 'REDISCLI_AUTH="$$REDIS_PASSWORD" redis-cli --no-auth-warning ping | grep -q PONG'
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  celery_worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: consentium_celery_worker
+    restart: unless-stopped
+    command: >
+      celery -A consentmanagement.config worker
+      --loglevel=INFO
+      --concurrency=2
+      --hostname=worker@%h
+    working_dir: /app
+    volumes:
+      - ./src:/app/src
+    env_file:
+      - .env
+    environment:
+      DJANGO_SETTINGS_MODULE: consentmanagement.config.settings.development
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  celery_beat:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: consentium_celery_beat
+    restart: unless-stopped
+    command: >
+      celery -A consentmanagement.config beat
+      --loglevel=INFO
+    working_dir: /app
+    volumes:
+      - ./src:/app/src
+    env_file:
+      - .env
+    environment:
+      DJANGO_SETTINGS_MODULE: consentmanagement.config.settings.development
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  mailpit:
+    image: axllent/mailpit:v1.27
+    environment:
+      MP_WEBROOT: /mailpit
+    container_name: consentium_mailpit
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8025:8025"
 
 volumes:
-  postgres_data:
-  redis_data:
+  consentium_postgres_data:
+    name: consentium_postgres_data
+
+  consentium_redis_data:
+    name: consentium_redis_data
+
+  consentium_logs:
+    driver: local
